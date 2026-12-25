@@ -1,0 +1,79 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fraud Detection Dashboard</title>
+<style>
+:root{--bg:#f1f5f9;--card:#fff;--ink:#1e293b;--mute:#64748b;--navy:#1e3a5f;--red:#dc2626;--grn:#16a34a;--amb:#d97706;--line:#e2e8f0}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#e2e8f0;--mute:#94a3b8;--navy:#0b1220;--line:#334155}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+h1{font-size:20px;margin:0}main{padding:20px 24px;max-width:1300px;margin:auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.k{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}.v{font-size:26px;font-weight:700;margin-top:4px}
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+h2{font-size:15px;margin:0 0 10px}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:600}
+.scroll{overflow-x:auto}.pill{padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;color:#fff;background:var(--red)}
+button{border:0;border-radius:6px;padding:5px 9px;color:#fff;cursor:pointer;font-size:12px;margin-right:4px}
+.b1{background:var(--red)}.b2{background:var(--grn)}input{padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--grn);width:0}
+.risk{color:var(--red);font-weight:700}.mute{color:var(--mute);font-size:12px}
+</style></head><body>
+<header><h1>Real-Time Fraud Detection &amp; Monitoring</h1><div style="display:flex;align-items:center;gap:10px;"><div>Analyst: <input id="who" value="Ishan Kanaujia" size="16"></div><button id="btn-restart" onclick="restartStream()" style="background:#2563eb;color:#fff;border:0;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer;">Restart Stream</button></div></header>
+<main>
+<div class="card" style="margin-bottom:16px"><div class="k">Stream progress <span id="pt" class="mute"></span></div><div class="bar" style="margin-top:8px"><i id="pb"></i></div></div>
+<div class="kpis">
+<div class="card"><div class="k">Transactions</div><div class="v" id="k1">0</div></div>
+<div class="card"><div class="k">Alerts raised</div><div class="v" id="k2" style="color:var(--red)">0</div></div>
+<div class="card"><div class="k">Open alerts</div><div class="v" id="k3" style="color:var(--amb)">0</div></div>
+<div class="card"><div class="k">Investigated</div><div class="v" id="k4" style="color:var(--grn)">0</div></div>
+<div class="card"><div class="k">Amount flagged</div><div class="v" id="k5">0</div></div>
+</div>
+<div class="grid"><div>
+<div class="card" style="margin-bottom:16px"><h2>Open alerts (investigate here)</h2><div class="scroll"><table><thead><tr><th>Alert</th><th>Account</th><th>Type</th><th>Amount</th><th>Score</th><th>Rules triggered</th><th>Action</th></tr></thead><tbody id="al"></tbody></table></div></div>
+<div class="card"><h2>Live transaction feed</h2><div class="scroll"><table><thead><tr><th>ID</th><th>Account</th><th>Type</th><th>Amount</th><th>Risk</th></tr></thead><tbody id="tx"></tbody></table></div></div>
+</div><div>
+<div class="card" style="margin-bottom:16px"><h2>Detection accuracy</h2><div class="mute">Compared with the dataset's own fraud labels</div><table id="ev"></table></div>
+<div class="card" style="margin-bottom:16px"><h2>Alerts by rule</h2><table id="br"></table></div>
+<div class="card"><h2>Investigation report</h2><div class="scroll"><table><thead><tr><th>Alert</th><th>By</th><th>Outcome</th><th>Amount</th></tr></thead><tbody id="rp"></tbody></table></div></div>
+</div></div></main>
+<script>
+const fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:0});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=id=>document.getElementById(id);
+async function j(u,o){return (await fetch(u,o)).json()}
+async function inv(id,outcome){
+  const remarks=prompt('Remarks (optional):')??'';
+  await j('/api/investigate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({alert_id:id,outcome,remarks,investigator:$('who').value})});
+  tick();
+}
+async function tick(){
+  const [s,al,tx,rp]=await Promise.all([j('/api/stats'),j('/api/alerts?status=Open'),j('/api/transactions'),j('/api/report')]);
+  $('k1').textContent=fmt(s.transactions);$('k2').textContent=fmt(s.alerts);$('k3').textContent=fmt(s.open_alerts);
+  $('k4').textContent=fmt(s.investigations);$('k5').textContent=fmt(s.amount_flagged);
+  const p=s.progress;$('pb').style.width=(p.total?100*p.processed/p.total:0)+'%';$('pt').textContent=p.done?'(finished)':'('+fmt(p.processed)+' / '+fmt(p.total)+')';
+  $('al').innerHTML=al.map(a=>`<tr><td>#${a.alert_id}</td><td>${esc(a.account_id)}</td><td>${esc(a.transaction_type)}</td><td>${fmt(a.amount)}</td><td><span class="pill">${a.risk_score}</span></td><td>${esc(a.alert_type)}</td><td><button class="b1" onclick="inv(${a.alert_id},'Confirmed Fraud')">Fraud</button><button class="b2" onclick="inv(${a.alert_id},'False Positive')">Not fraud</button></td></tr>`).join('')||'<tr><td colspan="7" class="mute">No open alerts yet</td></tr>';
+  $('tx').innerHTML=tx.map(t=>`<tr><td>${t.transaction_id}</td><td>${esc(t.account_id)}</td><td>${esc(t.transaction_type)}</td><td>${fmt(t.amount)}</td><td class="${t.risk?'risk':''}">${t.risk??'-'}</td></tr>`).join('');
+  const e=s.eval,pc=x=>x==null?'n/a':(x*100).toFixed(1)+'%';
+  $('ev').innerHTML=`<tr><td>Precision (alerts that were real fraud)</td><td><b>${pc(e.precision)}</b></td></tr><tr><td>Recall (real fraud that was caught)</td><td><b>${pc(e.recall)}</b></td></tr><tr><td>Real fraud in stream</td><td>${e.actual_fraud}</td></tr><tr><td>Caught / Missed</td><td>${e.true_alerts} / ${e.missed}</td></tr><tr><td>False alerts</td><td>${e.false_alerts}</td></tr>`;
+  $('br').innerHTML=s.by_rule.map(r=>`<tr><td>${esc(r.alert_type)}</td><td>${r.n}</td></tr>`).join('')||'<tr><td class="mute">No data</td></tr>';
+  $('rp').innerHTML=rp.map(r=>`<tr><td>#${r.alert_id}</td><td>${esc(r.investigator)}</td><td>${esc(r.outcome)}</td><td>${fmt(r.amount)}</td></tr>`).join('')||'<tr><td colspan="4" class="mute">No investigations yet</td></tr>';
+}
+async function restartStream(){
+  const btn = $('btn-restart');
+  if(btn){ btn.disabled = true; btn.textContent = 'Restarting...'; }
+  $('pt').textContent = '(restarting...)';
+  try {
+    const res = await fetch('/api/restart', {method:'POST'});
+    const data = await res.json();
+    if(data.ok){
+      await tick();
+    }
+  } catch(e) {
+    console.error('Restart failed:', e);
+    alert('Failed to restart stream. Please check server logs.');
+  } finally {
+    if(btn){ btn.disabled = false; btn.textContent = 'Restart Stream'; }
+  }
+}
+tick();setInterval(tick,1500);
+</script></body></html>
